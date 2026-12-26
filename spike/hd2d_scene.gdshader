@@ -1,8 +1,10 @@
 shader_type spatial;
-// 場景貼圖專用的著色器（地面、牆、屋頂），由 hd2d.gd 的 pixel_material 與 face_material 掛上去，不要直接用。
+// 場景貼圖專用的著色器（地面、牆、屋頂），由 hd2d.gd 的 pixel_material、face_material、slope_material 掛上去，不要直接用。
 // 說明在技能 hd2d-look。它做三件事：
-// 1. 貼圖照世界座標鋪，每公尺 px_per_m 個像素：物體不管多大、哪一面，像素都一樣大。
-//    face_uv 開著時改成「一面一張」，整張圖照模型的 UV 貼滿那個面（房子的正面牆）。
+// 1. 決定貼圖怎麼對到模型上（mapping），三種都是每公尺 px_per_m 個像素，像素才會和角色一樣大：
+//    0 照世界座標鋪：物體不管多大、哪一面都對得上，但只適合水平和垂直的面（地面、牆）。
+//    1 一面一張：整張圖照模型的 UV 貼滿那個面（房子的正面牆）。面的大小要等於圖的像素數除以 px_per_m。
+//    2 照模型的 UV 鋪，UV 的單位是公尺（斜屋頂）。斜面用 0 的話貼圖會沿著斜坡被拉長。
 // 2. 取樣：圖上一個像素在螢幕上佔超過一格時，交界用一個螢幕像素寬過渡，像素還是方的、走動時不閃（和角色著色器相同）；
 //    佔不到一格時（遠處、鏡頭拉遠）改用貼圖的縮小版平均，才不會閃成雜點。所以貼圖要帶縮小版（mipmap）。
 // 3. glow 圖上有顏色的地方會發光（亮著的窗、燈）。強度要超過泛光的門檻才會暈開。
@@ -11,7 +13,7 @@ uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_e
 uniform sampler2D glow : source_color, filter_linear_mipmap, repeat_enable, hint_default_black;
 uniform float glow_energy = 0.0;
 uniform float px_per_m = 88.0;
-uniform bool face_uv = false;
+uniform int mapping = 0;
 uniform vec3 tint : source_color = vec3(1.0);
 
 varying vec3 wpos;
@@ -27,10 +29,16 @@ void fragment() {
 	vec2 uv;
 	vec2 dx;
 	vec2 dy;
-	if (face_uv) {
+	if (mapping != 0) {
 		uv = UV;
 		dx = dFdx(UV);
 		dy = dFdy(UV);
+		if (mapping == 2) {
+			vec2 k = vec2(px_per_m) / size;
+			uv *= k;
+			dx *= k;
+			dy *= k;
+		}
 	} else {
 		// 看這個面主要朝哪個方向，就從那個方向把貼圖投上去。圖的上方永遠是世界的上方（牆）或北方（地面）
 		vec3 n = abs(wnrm);
@@ -61,7 +69,7 @@ void fragment() {
 	vec2 fw = clamp((abs(dx) + abs(dy)) * size, vec2(0.0001), vec2(1.0));
 	vec2 seam = floor(px + 0.5);
 	px = seam + clamp((px - seam) / fw, -0.5, 0.5);
-	if (face_uv) {
+	if (mapping == 1) {
 		px = clamp(px, vec2(0.5), size - vec2(0.5));     // 一面一張時不要取到對邊的像素
 	}
 	vec2 at = px / size;

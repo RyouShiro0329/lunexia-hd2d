@@ -19,8 +19,9 @@
   python3 -I tools/art/gpt_scene.py cutout <原圖> <輸出資料夾> --items ruler,lamp,barrel,crate,sacks [--glow lamp]
   python3 -I tools/art/gpt_scene.py cutout <原圖> <輸出資料夾> --items tree_a --heights tree_a=4.8
   python3 -I tools/art/gpt_scene.py tile <原圖> <輸出.png> [--block 4.8] [--size 704x704]
-  python3 -I tools/art/gpt_scene.py face <原圖> <輸出.png> --height-m 5.0 [--crop x0,y0,x1,y1]
+  python3 -I tools/art/gpt_scene.py face <原圖> <輸出.png> --height-m 4.43 [--pieces 0-552,993-1536]
 每個子指令都可以加 --preview <圖> 存一張放大的總覽，轉完要親眼看。
+小鎮場景實際用的指令都寫在 tools/art/build_town.sh，改素材就改那裡重跑。
 """
 import argparse
 import os
@@ -485,6 +486,7 @@ def cmd_face(args):
     img = colors[pick]
     # 亮著的窗：原圖上夠亮夠橘、而且成片的地方。窗格的木條不亮，所以每一格玻璃各自成一片
     on, _ = shrink_lit(rgb, glow_mask(lab, args.glow_l, args.glow_b), cell, shift)
+    on = ndimage.binary_opening(on, structure=np.ones((3, 3)))     # 樑上一條細細的反光不算
     keep = big_parts(on, args.glow_area)
     e = np.where(keep[..., None], img, 0).astype(np.uint8)
     stem = args.out[:-4] if args.out.lower().endswith('.png') else args.out

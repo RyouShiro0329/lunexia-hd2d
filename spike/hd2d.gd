@@ -11,6 +11,9 @@ const CAM_OFFSET := Vector3(0, 9.5, 13.0)
 const CAM_LOOK_HEIGHT := 0.9
 const CAM_FOV := 26.0
 
+## 發光圖（亮著的窗、燈火）的強度。要超過泛光的門檻（1.0）才會暈開；太高的話窗玻璃會被沖成一片死黃，看不出畫的明暗。
+const GLOW_ENERGY := 2.4
+
 ## 兩個著色器和這個檔放在同一個資料夾：像素角色與立牌用的、場景貼圖用的。
 const SPRITE_SHADER := preload("hd2d_sprite.gdshader")
 const SCENE_SHADER := preload("hd2d_scene.gdshader")
@@ -57,7 +60,7 @@ static func restretch(spr: SpriteBase3D, cam: Camera3D) -> void:
 ## glow 是和 tex 同樣大小的發光圖（街燈的火光），沒有就不給。
 ## cam 要先擺好角度。回傳的節點由呼叫的人加進場景；之後俯角變了要重建。
 static func make_sprite_field(tex: Texture2D, cam: Camera3D, spots: PackedVector3Array,
-		glow: Texture2D = null, glow_energy := 3.5) -> MultiMeshInstance3D:
+		glow: Texture2D = null, glow_energy := GLOW_ENERGY) -> MultiMeshInstance3D:
 	var size := Vector2(tex.get_width(), tex.get_height()) / PX_PER_M
 	var quad := QuadMesh.new()
 	quad.size = size
@@ -82,8 +85,8 @@ static func make_sprite_field(tex: Texture2D, cam: Camera3D, spots: PackedVector
 	return field
 
 
-## 可以重複鋪的場景貼圖（地面、石牆、木頭）的材質。照世界座標鋪，物體不管多大、哪一面，都是每公尺 PX_PER_M 個像素。
-## ppm 只給密度不同的舊素材用，平常不要給。
+## 可以重複鋪的場景貼圖（地面、石牆）的材質。照世界座標鋪，物體不管多大、哪一面，都是每公尺 PX_PER_M 個像素。
+## 只適合水平和垂直的面；斜面（屋頂）用 slope_material。ppm 只給密度不同的舊素材用，平常不要給。
 static func pixel_material(tex: Texture2D, ppm := PX_PER_M) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = SCENE_SHADER
@@ -94,15 +97,42 @@ static func pixel_material(tex: Texture2D, ppm := PX_PER_M) -> ShaderMaterial:
 
 ## 一面一張的場景貼圖（房子的正面牆）的材質：整張圖照模型的 UV 貼滿那個面，面的大小要等於圖的像素數除以 PX_PER_M。
 ## glow 是同樣大小的發光圖（亮著的窗），沒有就不給。
-static func face_material(tex: Texture2D, glow: Texture2D = null, glow_energy := 3.5) -> ShaderMaterial:
+static func face_material(tex: Texture2D, glow: Texture2D = null, glow_energy := GLOW_ENERGY) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = SCENE_SHADER
 	m.set_shader_parameter("tex", with_mipmaps(tex))
-	m.set_shader_parameter("face_uv", true)
+	m.set_shader_parameter("mapping", 1)
 	if glow:
 		m.set_shader_parameter("glow", with_mipmaps(glow))
 		m.set_shader_parameter("glow_energy", glow_energy)
 	return m
+
+
+## 斜面（屋頂）用的材質：可以重複鋪，照模型的 UV 鋪，UV 的單位是公尺。模型用 slope_quad 做。
+## 斜面如果照世界座標鋪，貼圖會沿著斜坡被拉長，像素就比別的地方大。
+static func slope_material(tex: Texture2D) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = SCENE_SHADER
+	m.set_shader_parameter("tex", with_mipmaps(tex))
+	m.set_shader_parameter("mapping", 2)
+	return m
+
+
+## 一片四個角的斜面，UV 以公尺計：u 沿上緣由左到右，v 由上緣往下，所以貼圖的上方朝屋脊、下方朝屋簷。
+## 四個角是從外面看的左上、右上、右下、左下。uv_off 是貼圖錯開多少公尺，每片屋頂給不一樣的才不會長得一模一樣。
+static func slope_quad(tl: Vector3, tr: Vector3, br: Vector3, bl: Vector3, uv_off := Vector2.ZERO) -> ArrayMesh:
+	var n := (bl - tl).cross(tr - tl).normalized()
+	var w := tl.distance_to(tr)
+	var h := tl.distance_to(bl)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([tl, tr, br, bl])
+	arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array([n, n, n, n])
+	arrays[Mesh.ARRAY_TEX_UV] = PackedVector2Array([uv_off, uv_off + Vector2(w, 0), uv_off + Vector2(w, h), uv_off + Vector2(0, h)])
+	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3])
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 
 ## 替貼圖加上縮小版（mipmap）。專案的匯入設定不產生縮小版（角色的圖不能有），場景貼圖在載入時自己補。
@@ -151,7 +181,7 @@ static func follow_camera(cam: Camera3D, target: Vector3) -> void:
 static func make_sun() -> DirectionalLight3D:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-32, -48, 0)
-	sun.light_color = Color(1.0, 0.78, 0.52)
+	sun.light_color = Color(1.0, 0.89, 0.74)
 	sun.light_energy = 2.3
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -167,7 +197,7 @@ static func make_environment(fx := true) -> Environment:
 	env.background_color = Color(0.62, 0.74, 0.90)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.50, 0.55, 0.78)    # 冷色，和暖色主光互補；陰影才會偏藍紫
-	env.ambient_light_energy = 0.40
+	env.ambient_light_energy = 0.46
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_white = 4.0
 	env.glow_enabled = fx
@@ -178,6 +208,6 @@ static func make_environment(fx := true) -> Environment:
 	env.fog_light_color = Color(0.72, 0.74, 0.92)
 	env.fog_density = 0.002
 	env.adjustment_enabled = fx
-	env.adjustment_saturation = 1.30
+	env.adjustment_saturation = 1.12
 	env.adjustment_contrast = 1.15
 	return env
