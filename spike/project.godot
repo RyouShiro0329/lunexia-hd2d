@@ -1,0 +1,18 @@
+; spike：驗證 Godot 4.8 Mobile 渲染器在無顯示卡環境的 HD-2D 能力（拋棄式）
+config_version=5
+
+[application]
+config/name="hd2d-spike"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.8", "Mobile")
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=576
+
+[rendering]
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
+textures/vram_compression/import_etc2_astc=true
+lights_and_shadows/directional_shadow/size=2048
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2

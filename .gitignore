@@ -1,0 +1,10 @@
+.godot/
+export/
+__pycache__/
+*.translation
+# 安裝檔與金鑰不進倉庫
+*.apk
+*.aab
+*.idsig
+*.keystore
+*.jks
