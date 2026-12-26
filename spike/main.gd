@@ -1,6 +1,7 @@
 extends Node3D
 const Hd2d := preload("res://hd2d.gd")
 const Hud := preload("res://hud.gd")
+const Town := preload("res://town.gd")
 # 拋棄式 spike：程式化搭一個小場景，驗證 HD-2D 的繪圖功能，並當成手機測試版（看手機跑不跑得動、量幀數）。
 # 只是測試場景：房子、樹、主角都是暫代的方塊與色塊，不是遊戲的美術。
 # 操作：按住畫面拖曳移動主角；右上角切換效果、切換 3D 解析度、跑效能測試。
@@ -9,17 +10,22 @@ const Hud := preload("res://hud.gd")
 #   --shot=walk      拍圖前先送假的手指拖曳，讓主角往右上走 1.5 秒
 #   --shot=bench     拍圖前先跑完效能測試；--benchsec=<秒> 每一組量幾秒（預設 3）
 #   --shot=tap:<n>   拍圖前先用假的手指按右上角第 n 顆鈕（從 0 數），確認按鈕按得到、接對功能
+#   --shot=tour      錄影用，不用給 --out：主角往下、右、上、左各走一段後結束。搭配引擎的 --write-movie
 #   --nofx 關效果；--scale=<0|1|2> 3D 解析度用第幾檔；--nohud 不顯示介面
 #   --herox= --heroz= 主角位置；--zoom= 拉近
-#   --hero=<名稱>    主角用哪一組像素圖（assets/sprites/<名稱>_front.png 等四張）。沒給就用程式裡的暫代小人
-#   --ppm=<數字>     每公尺幾個像素。樣本階段用來比較不同的像素大小，定案後寫回 hd2d.gd
+#   --scene=old      改用最早那個方塊房子的測試場景。沒給就是小鎮試作場景（town.gd）
+#   --hero=<名稱>    主角用哪一組像素圖（assets/sprites/<名稱>_front.png 等四張，
+#                    走路是 <名稱>_walk_<方向>_<0 起算的格數>.png）。沒給就是了白；none 是程式裡的暫代小人
+#   --ppm=<數字>     每公尺幾個像素（舊場景的貼圖和主角一起改）。樣本階段用來比較不同的像素大小
 #   --spritelight=builtin        主角改回 Sprite3D 內建的吃光方式，拍對照圖用
 #   --spritelight=<去色>,<強度>,<環境光幾成>,<補光>   試不同的吃光數值（後面的可以省略），定案後寫回 hd2d_sprite.gdshader
 #   --alpha=blend、--bb=on、--nostretch 是故意換成錯誤設定，拍對照圖用
 
 signal bench_done
 
-const SPEED := 3.5                            # 主角每秒走幾公尺
+const SPEED := 2.4                            # 主角每秒走幾公尺
+const STEP_LEN := 0.7                         # 走路圖裡一步跨多遠（公尺）。走路動作照走過的距離換格，腳才不會滑
+const HERO_PPM := {"ryohaku": 88.0}           # 這組圖是照每公尺幾個像素畫的。沒列的就和場景一樣
 const DEAD_ZONE := 0.15                       # 搖桿推不到這個程度不算
 const HERO_RADIUS := 0.35                     # 主角佔地的半徑，擋牆用
 const WALK_AREA := Rect2(-20, -28, 40, 35)    # 主角能走的範圍：x 從 -20 到 20，z 從 -28 到 7
@@ -38,13 +44,19 @@ var hero_z := 0.0
 var hero_x := 0.3
 var stretch := true
 var cam_zoom := 1.0
-var hero_style := ""                          # 空的就用暫代小人
+var hero_style := "ryohaku"                   # none 是暫代小人
+var scene_name := "town"
+var walk_area := WALK_AREA                    # 主角能走的範圍，小鎮場景會換成自己的
 var ppm := Hd2d.PX_PER_M
 var sprite_light := ""                        # 空的就照 hd2d.gd 的設定
 var rng := RandomNumberGenerator.new()
 
 var hero: Sprite3D
-var hero_tex := {}                            # 主角四個方向的圖：front、back、left、right
+var hero_tex := {}                            # 主角四個方向站著的圖：front、back、left、right
+var hero_walk := {}                           # 主角各方向走路的圖：方向 → 一個循環的每一格。沒畫的方向就沒有
+var facing := "front"
+var walk_dist := 0.0                          # 這一趟走了多遠，用來決定走路播到第幾格
+var ppm_given := false
 var cam: Camera3D
 var we: WorldEnvironment
 var hud: Hud
@@ -94,8 +106,11 @@ func _ready() -> void:
 			cam_zoom = float(a.substr(7))
 		elif a.begins_with("--hero="):
 			hero_style = a.substr(7)
+		elif a.begins_with("--scene="):
+			scene_name = a.substr(8)
 		elif a.begins_with("--ppm="):
 			ppm = float(a.substr(6))
+			ppm_given = true
 		elif a.begins_with("--spritelight="):
 			sprite_light = a.substr(14)
 	print("SPIKE renderer=%s driver=%s adapter=%s" % [
@@ -113,6 +128,8 @@ func _ready() -> void:
 	set_scale3d(scale_i)
 	if out_path != "":
 		_shoot()
+	elif shot == "tour":
+		_tour()
 
 
 func _tex(w: int, h: int, f: Callable) -> ImageTexture:
@@ -151,6 +168,62 @@ func _box(size: Vector3, pos: Vector3, mat: Material) -> void:
 
 
 func _build() -> void:
+	# 光與環境
+	add_child(Hd2d.make_sun())
+	we = WorldEnvironment.new()
+	we.environment = Hd2d.make_environment(fx)
+	add_child(we)
+	# 鏡頭：長焦、俯視，跟著主角。要比場景先擺好，場景裡立著的草木要讀鏡頭的俯角
+	cam = Camera3D.new()
+	add_child(cam)
+	Hd2d.setup_camera(cam, Vector3(hero_x, 0, hero_z), fx, cam_zoom)
+	if scene_name == "old":
+		_build_old_scene()
+	else:
+		var town := Town.new()
+		town.build(self, cam)
+		for r in town.blocks:
+			blocks.append(r.grow(HERO_RADIUS))
+		trunks.append_array(town.posts)
+		walk_area = town.area
+	# 像素角色：鏡頭擺好之後才設定，因為要讀鏡頭的俯角
+	if hero_style == "none":
+		hero_tex["front"] = _hero_tex()
+	else:
+		for f in ["front", "back", "left", "right"]:             # 還沒畫的方向就先用正面頂著
+			var path := "res://assets/sprites/%s_%s.png" % [hero_style, f]
+			if ResourceLoader.exists(path):
+				hero_tex[f] = load(path)
+			var frames: Array[Texture2D] = []
+			while ResourceLoader.exists("res://assets/sprites/%s_walk_%s_%d.png" % [hero_style, f, frames.size()]):
+				frames.append(load("res://assets/sprites/%s_walk_%s_%d.png" % [hero_style, f, frames.size()]))
+			if frames.size() > 0:
+				hero_walk[f] = frames
+	hero = Sprite3D.new()
+	hero.texture = hero_tex["front"]
+	hero.position = Vector3(hero_x, 0.03, hero_z)
+	add_child(hero)
+	Hd2d.setup_sprite(hero, cam, hero.texture.get_width())
+	hero.pixel_size = 1.0 / (ppm if ppm_given else float(HERO_PPM.get(hero_style, ppm)))
+	if sprite_light == "builtin":
+		hero.material_override = null
+	elif sprite_light != "":
+		var names := ["light_desat", "light_gain", "ambient_keep", "fill"]
+		for i in sprite_light.get_slice_count(","):
+			hero.material_override.set_shader_parameter(names[i], float(sprite_light.get_slice(",", i)))
+	# 以下只給對照圖用：故意換成錯誤的設定。這兩項是 Sprite3D 內建材質的屬性，所以要先拿掉角色專用的著色器
+	if alpha_mode == "blend":
+		hero.material_override = null
+		hero.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+	if bb_mode == "on":
+		hero.material_override = null
+		hero.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	if not stretch:
+		hero.scale.y = 1.0
+
+
+## 最早的測試場景：方塊房子、土路、球形的樹。留著拍技能裡的對照圖用
+func _build_old_scene() -> void:
 	# 地面：草與土路
 	var grass := _noise_tex(Color(0.30, 0.52, 0.20), 0.07)
 	var dirt := _noise_tex(Color(0.62, 0.47, 0.30), 0.05)
@@ -210,44 +283,6 @@ func _build() -> void:
 		if absf(fx_) < 2.0:
 			continue
 		_add_mesh(flower, Vector3(fx_, 0.07, rng.randf_range(-22, 9)), petals[i % 4])
-	# 光與環境
-	add_child(Hd2d.make_sun())
-	we = WorldEnvironment.new()
-	we.environment = Hd2d.make_environment(fx)
-	add_child(we)
-	# 鏡頭：長焦、俯視，跟著主角
-	cam = Camera3D.new()
-	add_child(cam)
-	Hd2d.setup_camera(cam, Vector3(hero_x, 0, hero_z), fx, cam_zoom)
-	# 像素角色：鏡頭擺好之後才設定，因為要讀鏡頭的俯角
-	if hero_style == "":
-		hero_tex["front"] = _hero_tex()
-	else:
-		for facing in ["front", "back", "left", "right"]:        # 還沒畫的方向就先用正面頂著
-			var path := "res://assets/sprites/%s_%s.png" % [hero_style, facing]
-			if ResourceLoader.exists(path):
-				hero_tex[facing] = load(path)
-	hero = Sprite3D.new()
-	hero.texture = hero_tex["front"]
-	hero.position = Vector3(hero_x, 0.03, hero_z)
-	add_child(hero)
-	Hd2d.setup_sprite(hero, cam, hero.texture.get_width())
-	hero.pixel_size = 1.0 / ppm
-	if sprite_light == "builtin":
-		hero.material_override = null
-	elif sprite_light != "":
-		var names := ["light_desat", "light_gain", "ambient_keep", "fill"]
-		for i in sprite_light.get_slice_count(","):
-			hero.material_override.set_shader_parameter(names[i], float(sprite_light.get_slice(",", i)))
-	# 以下只給對照圖用：故意換成錯誤的設定。這兩項是 Sprite3D 內建材質的屬性，所以要先拿掉角色專用的著色器
-	if alpha_mode == "blend":
-		hero.material_override = null
-		hero.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
-	if bb_mode == "on":
-		hero.material_override = null
-		hero.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	if not stretch:
-		hero.scale.y = 1.0
 
 
 func _hero_tex() -> ImageTexture:
@@ -337,7 +372,9 @@ func _process(delta: float) -> void:
 		_walk(delta)
 	elif walk_t > 0.0:
 		walk_t = 0.0
+		walk_dist = 0.0
 		hero.position.y = 0.03
+		hero.texture = hero_tex.get(facing, hero_tex["front"])
 
 
 func _walk(delta: float) -> void:
@@ -350,17 +387,24 @@ func _walk(delta: float) -> void:
 	if stuck or not _blocked(p.x, p.z + step.z):
 		p.z += step.z
 	# 面向：左右推得比較多就看側面，否則往畫面上方走是背面、往下是正面
-	var facing := ("right" if stick.x > 0 else "left") if absf(stick.x) > absf(stick.y) else ("back" if stick.y < 0 else "front")
-	hero.texture = hero_tex.get(facing, hero_tex["front"])
+	facing = ("right" if stick.x > 0 else "left") if absf(stick.x) > absf(stick.y) else ("back" if stick.y < 0 else "front")
 	walk_t += delta * stick.length()
-	p.y = 0.03 + absf(sin(walk_t * 11.0)) * 0.05     # 暫代的走路動作：小小地上下顛
+	walk_dist += step.length()
+	var frames: Array = hero_walk.get(facing, [])
+	if frames.size() > 0:
+		# 一個循環是兩步。從併腳的那一格開始播，起步才不會一下子跨很大
+		hero.texture = frames[(int(walk_dist / STEP_LEN * frames.size() / 2.0) + 1) % frames.size()]
+		p.y = 0.03
+	else:
+		hero.texture = hero_tex.get(facing, hero_tex["front"])
+		p.y = 0.03 + absf(sin(walk_t * 11.0)) * 0.05     # 這個方向還沒有走路圖：小小地上下顛
 	hero.position = p
 	Hd2d.follow_camera(cam, Vector3(p.x, 0, p.z))
 
 
 func _blocked(x: float, z: float) -> bool:
 	var p := Vector2(x, z)
-	if not WALK_AREA.has_point(p):
+	if not walk_area.has_point(p):
 		return true
 	for r in blocks:
 		if r.has_point(p):
@@ -462,6 +506,20 @@ func _shoot() -> void:
 	var img := get_viewport().get_texture().get_image()
 	img.save_png(out_path)
 	print("SPIKE saved %s %s hero=%s" % [out_path, str(img.get_size()), str(hero.position)])
+	get_tree().quit()
+
+
+## 錄影用：四個方向各走一段，走路動作都看得到
+func _tour() -> void:
+	await _frames(20)
+	var origin := Vector2(300, 400)
+	_send_touch(origin, true)
+	for dir in [Vector2.DOWN, Vector2.RIGHT, Vector2.UP, Vector2.LEFT, Vector2.DOWN]:
+		_send_drag(origin + dir * Hud.STICK_RADIUS)
+		await _frames(36)
+	_send_touch(origin, false)
+	await _frames(25)
+	print("SPIKE tour done")
 	get_tree().quit()
 
 

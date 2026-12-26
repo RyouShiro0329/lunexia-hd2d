@@ -8,7 +8,7 @@ signal scale_pressed
 signal bench_pressed
 
 const FONT := preload("res://assets/fonts/serif.woff2")
-const VERSION := "v0.0.1"
+const VERSION := "v0.0.2"
 const EDGE := 56.0                 # 左右留白，避開螢幕圓角與挖孔鏡頭
 const STICK_RADIUS := 70.0         # 手指拖多遠算推到底
 const GLASS := Color(0.040, 0.038, 0.034, 0.76)

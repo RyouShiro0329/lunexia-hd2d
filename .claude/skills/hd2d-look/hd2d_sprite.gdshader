@@ -5,7 +5,7 @@ shader_type spatial;
 // 這裡改成：照樣會被影子蓋到、照樣隨燈光變亮變暗，但只吃一部分燈光的顏色，角色自己的顏色才留得住。
 render_mode cull_disabled;
 
-uniform sampler2D tex : source_color, filter_nearest, repeat_disable;
+uniform sampler2D tex : source_color, filter_linear, repeat_disable;
 // 燈光的顏色去掉多少。0 是完全照燈光的顏色，1 是只吃亮度不吃顏色
 uniform float light_desat : hint_range(0.0, 1.0) = 0.6;
 // 直射光打在角色身上的強度。不看板子朝哪邊，所以鏡頭或太陽轉向時角色不會忽明忽暗
@@ -36,7 +36,14 @@ void vertex() {
 }
 
 void fragment() {
-	vec4 c = texture(tex, UV) * COLOR;
+	// 取樣：圖上一個像素在螢幕上佔好幾格時，結果和最近點取樣一樣銳利。
+	// 佔不到兩三格時（細像素的角色在手機上大約 1.7 格），最近點取樣會讓有的像素佔一格、有的佔兩格，一走動邊緣就閃；
+	// 所以在兩個像素的交界用一個螢幕像素的寬度過渡，像素還是方的，但寬度平均、不會閃
+	vec2 size = vec2(textureSize(tex, 0));
+	vec2 px = UV * size;
+	vec2 seam = floor(px + 0.5);
+	px = seam + clamp((px - seam) / max(fwidth(px), vec2(0.0001)), -0.5, 0.5);
+	vec4 c = texture(tex, px / size) * COLOR;
 	ALBEDO = c.rgb;
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.5;      // 硬邊去背，才會投影

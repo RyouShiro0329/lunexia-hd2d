@@ -49,6 +49,32 @@ static func restretch(spr: SpriteBase3D, cam: Camera3D) -> void:
 	spr.scale.y = 1.0 / cos(-cam.global_rotation.x)
 
 
+## 一次立很多個同一張圖的立牌：草叢、樹叢、樹冠這類不會動的東西。spots 是每一個的腳底位置。
+## 吃光方式和像素角色一樣，一樣會投影。整批只算一次繪製，比一個一個放 Sprite3D 省。
+## 圖一律照原大小放（每公尺 PX_PER_M 個像素），不提供縮放，像素才會和場景一樣大。
+## cam 要先擺好角度。回傳的節點由呼叫的人加進場景；之後俯角變了要重建。
+static func make_sprite_field(tex: Texture2D, cam: Camera3D, spots: PackedVector3Array) -> MultiMeshInstance3D:
+	var size := Vector2(tex.get_width(), tex.get_height()) / PX_PER_M
+	var quad := QuadMesh.new()
+	quad.size = size
+	quad.center_offset = Vector3(0, size.y / 2.0, 0)     # 原點在底邊中央
+	var m := ShaderMaterial.new()
+	m.shader = SPRITE_SHADER
+	m.set_shader_parameter("tex", tex)
+	quad.material = m
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = quad
+	mm.instance_count = spots.size()
+	var stretch := Basis.from_scale(Vector3(1, 1.0 / cos(-cam.global_rotation.x), 1))
+	for i in spots.size():
+		mm.set_instance_transform(i, Transform3D(stretch, spots[i] + Vector3(0, 0.03, 0)))
+	var field := MultiMeshInstance3D.new()
+	field.multimesh = mm
+	field.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	return field
+
+
 ## 場景用的像素貼圖材質。用世界座標三向投影，不管物體多大、哪一面，都是每公尺 PX_PER_M 個像素。
 static func pixel_material(tex: Texture2D, rough := 1.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
