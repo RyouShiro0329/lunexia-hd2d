@@ -199,6 +199,8 @@ func _build() -> void:
 			var path := "res://assets/sprites/%s_%s.png" % [hero_style, f]
 			if ResourceLoader.exists(path):
 				hero_tex[f] = load(path)
+			else:
+				push_error("主角的圖少了這個方向：" + path)
 			var frames: Array[Texture2D] = []
 			while ResourceLoader.exists("res://assets/sprites/%s_walk_%s_%d.png" % [hero_style, f, frames.size()]):
 				frames.append(load("res://assets/sprites/%s_walk_%s_%d.png" % [hero_style, f, frames.size()]))

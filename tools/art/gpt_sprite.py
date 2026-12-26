@@ -19,7 +19,7 @@ GPT 畫的「像素畫」不是真的像素畫：方塊大小不固定（大約 
 
 用法：
   python3 -I tools/art/gpt_sprite.py <原圖.png> <輸出資料夾> --name ryohaku \\
-      [--order front,back,left,right] [--height 124 | --cell 6.38] [--canvas 96x128] [--lines keep]
+      [--order front,back,left,right] [--height 165 | --cell 4.7939] [--canvas 128x168] [--lines keep]
       [--save-palette 色票.png | --palette 色票.png] [--preview 預覽.png]
 
 輸出：<輸出資料夾>/<name>_<order 的每一項>.png，畫布一樣大，人物腳底在畫布底邊。
@@ -227,9 +227,9 @@ def main():
     ap.add_argument('out_dir')
     ap.add_argument('--name', required=True, help='輸出檔名的開頭，例如 ryohaku 或 ryohaku_walk_front')
     ap.add_argument('--order', default='front,back,left,right', help='圖上由左到右各是什麼，接在檔名後面')
-    ap.add_argument('--height', type=int, default=124, help='圖上最高的人物縮到幾個像素高')
+    ap.add_argument('--height', type=int, default=165, help='圖上最高的人物縮到幾個像素高')
     ap.add_argument('--cell', type=float, help='直接指定幾個原圖像素合成一格。同一個角色的第二張圖起用這個，大小才會和第一張一樣')
-    ap.add_argument('--canvas', default='96x128', help='輸出畫布的寬x高')
+    ap.add_argument('--canvas', default='128x168', help='輸出畫布的寬x高')
     ap.add_argument('--lines', choices=('keep', 'drop'), default='keep', help='見上面的說明')
     ap.add_argument('--colors', type=int, default=32, help='色票有幾色（有給 --palette 時不用）')
     ap.add_argument('--palette', help='讀這份色票（--save-palette 存出來的圖）')
