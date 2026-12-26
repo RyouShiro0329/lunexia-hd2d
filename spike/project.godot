@@ -20,3 +20,11 @@ renderer/rendering_method.mobile="mobile"
 textures/vram_compression/import_etc2_astc=true
 lights_and_shadows/directional_shadow/size=2048
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2
+
+[importer_defaults]
+; 新放進來的圖一律照像素圖匯入：不壓縮、不產生縮小版、不因為用在 3D 就改成有損壓縮
+texture={
+"compress/mode": 0,
+"detect_3d/compress_to": 0,
+"mipmaps/generate": false
+}

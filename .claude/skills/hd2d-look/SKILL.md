@@ -14,7 +14,7 @@ HD-2D 是六件事同時成立，少一件就不像：
 5. 低角度的暖色主光加冷色環境光，所有東西（含角色）都有真的影子，暗部要夠深
 6. 長焦俯視鏡頭
 
-**設定都寫在這個技能附的 `hd2d.gd`，直接放進專案用（`src/render/hd2d.gd`），不要另外抄數值。** 它是 2026-12-26 在 Godot 4.8-stable、Mobile 渲染器實際跑過、拍過圖的程式，對照圖在 `evidence/`。之後以主人看過的截圖為準；改了數值就重拍對照圖並更新這份。標「未實測」的是從文件推得、還沒拍圖確認的。
+**設定都寫在這個技能附的兩個檔：`hd2d.gd` 與 `hd2d_sprite.gdshader`。兩個一起放進專案的同一個資料夾（`src/render/`）直接用，不要另外抄數值。** 它們是 2026-12-26 在 Godot 4.8-stable、Mobile 渲染器實際跑過、拍過圖的程式，對照圖在 `evidence/`。之後以主人看過的截圖為準；改了數值就重拍對照圖並更新這份。標「未實測」的是從文件推得、還沒拍圖確認的。
 
 ## 專案設定
 
@@ -23,6 +23,18 @@ HD-2D 是六件事同時成立，少一件就不像：
 | `rendering/renderer/rendering_method` 與 `rendering_method.mobile` | `"mobile"` | Compatibility 沒有景深，泛光是簡化版 |
 | 發布平台 | 只出安卓 APK | 網頁版只能用 Compatibility；主人 2026-12-26 決定不做網頁版 |
 | `rendering/textures/vram_compression/import_etc2_astc` | `true` | 安卓匯出需要 |
+| `[importer_defaults]` 的 `texture`（寫法見下） | 不壓縮、不產生縮小版、不因為用在 3D 就改成有損壓縮 | 像素圖一被壓縮或縮小就糊。設成預設值，之後放進來的 PNG 不用逐張改 |
+
+```ini
+[importer_defaults]
+texture={
+"compress/mode": 0,
+"detect_3d/compress_to": 0,
+"mipmaps/generate": false
+}
+```
+
+這一段要在放進第一張 PNG 之前就寫好。已經匯入過的圖不會跟著變，要去改那張圖旁邊的 `.import`。
 
 ## 搭一個畫面的順序
 
@@ -51,7 +63,7 @@ wall.material_override = Hd2d.pixel_material(wall_tex) # 場景的每一種貼�
 
 ## 像素角色：為什麼是這組設定
 
-實測對照 `evidence/sprite3d_settings.png`：
+實測對照 `evidence/sprite3d_settings.png`（用引擎內建的材質拍的；現在的角色著色器擺放方式相同）：
 
 | 格 | 設定 | 結果 |
 |---|---|---|
@@ -65,6 +77,29 @@ wall.material_override = Hd2d.pixel_material(wall_tex) # 場景的每一種貼�
 - `BILLBOARD_ENABLED` 會讓精靈往後仰去正對鏡頭，頭頂比腳底退後「身高 × sin(俯角)」，一靠近牆、樹、櫃台就被吃掉。不要用。
 - 直立的精靈從上往下看會變矮，所以 `scale.y` 乘 1/cos(俯角) 拉回來。圖本身不要預先拉長。
 - 精靈圖只用全透明和全不透明的像素。半透明的邊會被硬邊去背切成鋸齒或消失。
+
+## 像素角色怎麼吃光
+
+`setup_sprite` 會替 `Sprite3D` 換上 `hd2d_sprite.gdshader`。位置、去背、面向鏡頭的做法和內建材質相同（兩者拍出來的輪廓沒有差別），只改吃光的方式。對照 `evidence/sprite_light.png`，由左到右：
+
+| 格 | 設定 | 結果 |
+|---|---|---|
+| 1 | 內建材質，站在陽光下 | 暖色主光把銀白髮染成米灰色、深藍衣染成灰紫色 |
+| 2 | 角色著色器，站在陽光下 | 銀髮和藍衣留住了，仍帶一點暖色 |
+| 3 | 內建材質，站在影子裡 | 冷色環境光把整個人染藍，皮膚發紫 |
+| 4 | 角色著色器，站在影子裡 | 明顯變暗，但顏色還認得出來 |
+
+| 著色器的參數 | 值 | 作用 |
+|---|---|---|
+| `light_desat` | 0.6 | 燈光的顏色去掉六成，只有四成染到角色身上 |
+| `light_gain` | 0.62 | 直射光的強度。不看精靈那片板子朝哪邊，所以鏡頭或太陽轉向時角色不會忽明忽暗 |
+| `ambient_keep` | 0.35 | 環境光只吃三成半 |
+| `fill` | 0.1 | 不帶顏色的補光，補回少吃的環境光 |
+
+- 掛上著色器之後，`alpha_cut`、`billboard`、`shaded`、`texture_filter` 這幾個屬性不再影響畫面，改由著色器負責。`pixel_size`、`offset`、`scale`、`cast_shadow` 照常有效。
+- 換方向、換動作時照常寫 `spr.texture = 新的圖`，著色器裡的圖會跟著換。
+- 目前只支援 `Sprite3D`。`AnimatedSprite3D` 還沒做，會照內建的方式吃光；要用之前先補上並重拍這張對照圖。
+- 四個值是在黃昏的戶外調的。夜晚、室內這種光很不一樣的場景還沒拍過，換場景時要再看一次角色的顏色。
 
 ## 鏡頭、景深、光：要知道的事
 
@@ -87,7 +122,8 @@ wall.material_override = Hd2d.pixel_material(wall_tex) # 場景的每一種貼�
 - 一律用 `Hd2d.pixel_material(貼圖)`。它用世界座標三向投影，物體不管多大、哪一面，貼圖都是每公尺 32 個像素。
 - 不要對 `BoxMesh` 直接設 `uv1_scale` 來平鋪：它的六個面共用一張展開圖，正面和側面的像素會一大一小（拍過，側面被擠成細線）。
 - 貼圖的圖樣會對齊世界座標的整數公尺。門框、樑柱這種要對齊物體邊緣的，物體的位置與尺寸取 1/32 公尺的倍數。
-- 用 PNG 檔當貼圖時的匯入設定（未實測）：`compress/mode=0`（無失真）、`detect_3d/compress_to=0`（不要因為用在 3D 就自動改成有損壓縮）；角色精靈另外 `mipmaps/generate=false`。第一次用 PNG 時拍圖確認，再把「未實測」拿掉。
+- 角色精靈用 PNG 檔：2026-12-26 拍過，照〈專案設定〉的匯入預設值，放大看每個像素都是清楚的方塊。
+- 場景貼圖用 PNG 檔還沒試過（未實測），遠處要不要產生縮小版也還沒定。第一次用的時候拍圖確認，再回來改這一條。
 
 ## 3D 解析度不要低於 100%
 
@@ -108,10 +144,12 @@ wall.material_override = Hd2d.pixel_material(wall_tex) # 場景的每一種貼�
 
 | 症狀 | 原因 |
 |---|---|
-| 角色沒影子 | `alpha_cut` 不是 `ALPHA_CUT_DISCARD` |
-| 角色靠牆時上半身不見 | 用了 `BILLBOARD_ENABLED` |
+| 角色沒影子 | 沒呼叫 `setup_sprite`（內建材質預設的透明混合不會投影）；或 `cast_shadow` 被關掉 |
+| 角色靠牆時上半身不見 | 用了 `BILLBOARD_ENABLED`，或自己寫的材質讓精靈整片正對鏡頭 |
+| 角色的白色、藍色被染成米灰、灰紫，走進影子整個發藍 | 沒掛上角色著色器：沒呼叫 `setup_sprite`，或用的是 `AnimatedSprite3D` |
+| 載入時說找不到 `hd2d_sprite.gdshader` | 兩個檔沒有放在同一個資料夾 |
 | 角色矮胖 | 沒呼叫 `setup_sprite` 或 `restretch`；或在鏡頭擺好之前就呼叫 |
-| 像素糊 | `texture_filter` 不是 NEAREST；貼圖匯入時被壓縮；或 3D 解析度調到 100% 以下 |
+| 像素糊 | 貼圖匯入時被壓縮（看那張圖的 `.import` 是不是 `detect_3d/compress_to=0`）；3D 解析度調到 100% 以下；或自己寫的材質沒用最近點取樣 |
 | 整個畫面沒有前後模糊 | 渲染器不是 Mobile；或手機不支援 Vulkan，Godot 退回了 OpenGL |
 | 只有遠景模糊、近景沒有 | 鏡頭和主角之間沒有前景物件 |
 | 窗戶、燈不會暈開 | 發光強度沒超過泛光門檻 |

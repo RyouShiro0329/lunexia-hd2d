@@ -11,6 +11,10 @@ const Hud := preload("res://hud.gd")
 #   --shot=tap:<n>   拍圖前先用假的手指按右上角第 n 顆鈕（從 0 數），確認按鈕按得到、接對功能
 #   --nofx 關效果；--scale=<0|1|2> 3D 解析度用第幾檔；--nohud 不顯示介面
 #   --herox= --heroz= 主角位置；--zoom= 拉近
+#   --hero=<名稱>    主角用哪一組像素圖（assets/sprites/<名稱>_front.png 等四張）。沒給就用程式裡的暫代小人
+#   --ppm=<數字>     每公尺幾個像素。樣本階段用來比較不同的像素大小，定案後寫回 hd2d.gd
+#   --spritelight=builtin        主角改回 Sprite3D 內建的吃光方式，拍對照圖用
+#   --spritelight=<去色>,<強度>,<環境光幾成>,<補光>   試不同的吃光數值（後面的可以省略），定案後寫回 hd2d_sprite.gdshader
 #   --alpha=blend、--bb=on、--nostretch 是故意換成錯誤設定，拍對照圖用
 
 signal bench_done
@@ -34,9 +38,13 @@ var hero_z := 0.0
 var hero_x := 0.3
 var stretch := true
 var cam_zoom := 1.0
+var hero_style := ""                          # 空的就用暫代小人
+var ppm := Hd2d.PX_PER_M
+var sprite_light := ""                        # 空的就照 hd2d.gd 的設定
 var rng := RandomNumberGenerator.new()
 
 var hero: Sprite3D
+var hero_tex := {}                            # 主角四個方向的圖：front、back、left、right
 var cam: Camera3D
 var we: WorldEnvironment
 var hud: Hud
@@ -84,6 +92,12 @@ func _ready() -> void:
 			stretch = false
 		elif a.begins_with("--zoom="):
 			cam_zoom = float(a.substr(7))
+		elif a.begins_with("--hero="):
+			hero_style = a.substr(7)
+		elif a.begins_with("--ppm="):
+			ppm = float(a.substr(6))
+		elif a.begins_with("--spritelight="):
+			sprite_light = a.substr(14)
 	print("SPIKE renderer=%s driver=%s adapter=%s" % [
 		RenderingServer.get_current_rendering_method(),
 		RenderingServer.get_current_rendering_driver_name(),
@@ -115,6 +129,13 @@ func _noise_tex(base: Color, spread: float, w := 32, h := 32) -> ImageTexture:
 		return Color(base.r + k, base.g + k * 1.2, base.b + k * 0.6, 1.0))
 
 
+## 場景貼圖的材質。樣本階段要比較不同的像素密度，所以在這裡蓋掉 hd2d.gd 的密度；定案後直接用 Hd2d.pixel_material
+func _pmat(tex: Texture2D) -> StandardMaterial3D:
+	var m := Hd2d.pixel_material(tex)
+	m.uv1_scale = Vector3.ONE * (ppm / tex.get_width())
+	return m
+
+
 func _add_mesh(mesh: Mesh, pos: Vector3, mat: Material) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
@@ -135,8 +156,8 @@ func _build() -> void:
 	var dirt := _noise_tex(Color(0.62, 0.47, 0.30), 0.05)
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(80, 80)
-	_add_mesh(pm, Vector3.ZERO, Hd2d.pixel_material(grass))
-	_box(Vector3(3.2, 0.06, 80), Vector3(0, 0.0, 0), Hd2d.pixel_material(dirt))
+	_add_mesh(pm, Vector3.ZERO, _pmat(grass))
+	_box(Vector3(3.2, 0.06, 80), Vector3(0, 0.0, 0), _pmat(dirt))
 	# 房子：白牆、深木樑、紅瓦或藍瓦
 	var wall := _tex(32, 32, func(x, y):
 		var beam: bool = (x % 16 == 0) or (y % 16 == 0) or (x == y % 32)
@@ -144,7 +165,7 @@ func _build() -> void:
 	for i in 4:
 		var px := -7.0 if i % 2 == 0 else 7.0
 		var pz := -3.0 - 9.0 * float(i / 2)
-		_box(Vector3(5, 3, 4), Vector3(px, 1.5, pz), Hd2d.pixel_material(wall))
+		_box(Vector3(5, 3, 4), Vector3(px, 1.5, pz), _pmat(wall))
 		blocks.append(Rect2(px - 2.5, pz - 2.0, 5, 4).grow(HERO_RADIUS))
 		var roof_col := Color(0.72, 0.22, 0.14) if i % 2 == 0 else Color(0.20, 0.28, 0.62)
 		var roof := _tex(16, 16, func(x, y):
@@ -152,7 +173,7 @@ func _build() -> void:
 			return Color(roof_col.r * d, roof_col.g * d, roof_col.b * d))
 		var pr := PrismMesh.new()
 		pr.size = Vector3(5.6, 2.2, 4.6)
-		_add_mesh(pr, Vector3(px, 4.1, pz), Hd2d.pixel_material(roof))
+		_add_mesh(pr, Vector3(px, 4.1, pz), _pmat(roof))
 		# 窗內的暖光，用來看泛光
 		var lamp := StandardMaterial3D.new()
 		lamp.emission_enabled = true
@@ -161,8 +182,8 @@ func _build() -> void:
 		lamp.albedo_color = Color(1.0, 0.8, 0.5)
 		_box(Vector3(0.9, 0.9, 0.08), Vector3(px - sign(px) * 1.0, 1.6, pz + 2.02), lamp)
 	# 樹
-	var leaf := Hd2d.pixel_material(_noise_tex(Color(0.20, 0.46, 0.16), 0.09, 16, 16))
-	var bark := Hd2d.pixel_material(_noise_tex(Color(0.36, 0.25, 0.16), 0.05, 16, 16))
+	var leaf := _pmat(_noise_tex(Color(0.20, 0.46, 0.16), 0.09, 16, 16))
+	var bark := _pmat(_noise_tex(Color(0.36, 0.25, 0.16), 0.05, 16, 16))
 	for i in 16:
 		var tx := rng.randf_range(-22, 22)
 		var tz := rng.randf_range(-30, 8)
@@ -199,15 +220,31 @@ func _build() -> void:
 	add_child(cam)
 	Hd2d.setup_camera(cam, Vector3(hero_x, 0, hero_z), fx, cam_zoom)
 	# 像素角色：鏡頭擺好之後才設定，因為要讀鏡頭的俯角
+	if hero_style == "":
+		hero_tex["front"] = _hero_tex()
+	else:
+		for facing in ["front", "back", "left", "right"]:        # 還沒畫的方向就先用正面頂著
+			var path := "res://assets/sprites/%s_%s.png" % [hero_style, facing]
+			if ResourceLoader.exists(path):
+				hero_tex[facing] = load(path)
 	hero = Sprite3D.new()
-	hero.texture = _hero_tex()
+	hero.texture = hero_tex["front"]
 	hero.position = Vector3(hero_x, 0.03, hero_z)
 	add_child(hero)
 	Hd2d.setup_sprite(hero, cam, hero.texture.get_width())
-	# 以下只給對照圖用：故意換成錯誤的設定
+	hero.pixel_size = 1.0 / ppm
+	if sprite_light == "builtin":
+		hero.material_override = null
+	elif sprite_light != "":
+		var names := ["light_desat", "light_gain", "ambient_keep", "fill"]
+		for i in sprite_light.get_slice_count(","):
+			hero.material_override.set_shader_parameter(names[i], float(sprite_light.get_slice(",", i)))
+	# 以下只給對照圖用：故意換成錯誤的設定。這兩項是 Sprite3D 內建材質的屬性，所以要先拿掉角色專用的著色器
 	if alpha_mode == "blend":
+		hero.material_override = null
 		hero.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
 	if bb_mode == "on":
+		hero.material_override = null
 		hero.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	if not stretch:
 		hero.scale.y = 1.0
@@ -312,6 +349,9 @@ func _walk(delta: float) -> void:
 		p.x += step.x
 	if stuck or not _blocked(p.x, p.z + step.z):
 		p.z += step.z
+	# 面向：左右推得比較多就看側面，否則往畫面上方走是背面、往下是正面
+	var facing := ("right" if stick.x > 0 else "left") if absf(stick.x) > absf(stick.y) else ("back" if stick.y < 0 else "front")
+	hero.texture = hero_tex.get(facing, hero_tex["front"])
 	walk_t += delta * stick.length()
 	p.y = 0.03 + absf(sin(walk_t * 11.0)) * 0.05     # 暫代的走路動作：小小地上下顛
 	hero.position = p

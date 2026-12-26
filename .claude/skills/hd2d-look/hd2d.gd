@@ -10,6 +10,9 @@ const CAM_OFFSET := Vector3(0, 9.5, 13.0)
 const CAM_LOOK_HEIGHT := 0.9
 const CAM_FOV := 26.0
 
+## 像素角色專用的著色器，和這個檔放在同一個資料夾。
+const SPRITE_SHADER := preload("hd2d_sprite.gdshader")
+
 
 ## 像素角色（Sprite3D 或 AnimatedSprite3D）。
 ## cam 要先加進場景樹並擺好角度（setup_camera 之後）再呼叫，因為要讀鏡頭的俯角。
@@ -25,6 +28,20 @@ static func setup_sprite(spr: SpriteBase3D, cam: Camera3D, tex_width: int) -> vo
 	spr.centered = false
 	spr.offset = Vector2(-tex_width / 2.0, 0)            # 原點在腳底中央
 	restretch(spr, cam)
+	if spr is Sprite3D:
+		_use_sprite_shader(spr)
+
+
+## 換上角色專用的著色器：照樣有影子、照樣隨燈光明暗，但只吃一部分燈光的顏色，角色自己的顏色才留得住。
+## 掛上之後，上面那幾個 Sprite3D 的材質屬性（去背、面向鏡頭、取樣）改由著色器負責，寫法和內建的相同。
+## 目前只支援 Sprite3D。AnimatedSprite3D 還沒做，會照引擎內建的方式吃光。
+static func _use_sprite_shader(spr: Sprite3D) -> void:
+	var m := ShaderMaterial.new()
+	m.shader = SPRITE_SHADER
+	m.set_shader_parameter("tex", spr.texture)
+	spr.material_override = m
+	# 之後換圖（換方向、換動作）時，著色器裡的圖要跟著換
+	spr.texture_changed.connect(func(): m.set_shader_parameter("tex", spr.texture))
 
 
 ## 把精靈縱向拉長，補回俯視造成的壓扁。鏡頭俯角變了（升降、拉近）就再呼叫一次。
