@@ -5,8 +5,11 @@
 產生：python3 -I tools/art/serif_font.py <專案資料夾> <字型套件的 files 資料夾> <暫存資料夾>
 只檢查有沒有缺字：python3 -I tools/art/serif_font.py <專案資料夾> --check
 
-字型套件是 npm 的 @fontsource/noto-serif-tc（SIL OFL 1.1）。它是下載來的檔案，解開在獨立的資料夾，
-用 python3 -I 執行這支腳本，不要在那個資料夾裡執行任何東西。
+字型套件是 npm 的 @fontsource/noto-serif-tc（SIL OFL 1.1，目前用 6.0.0 版，約 50MB）。下載並解開：
+  mkdir -p /tmp/fontsrc/pkg && cd /tmp/fontsrc && npm pack @fontsource/noto-serif-tc@6.0.0 \
+      && tar -xzf fontsource-noto-serif-tc-6.0.0.tgz -C pkg
+<字型套件的 files 資料夾> 就是 /tmp/fontsrc/pkg/package/files，<暫存資料夾> 給一個空的（例如 /tmp/fontsrc/tmp）。
+它是下載來的檔案，解開在獨立的資料夾，用 python3 -I 執行這支腳本，不要在那個資料夾裡執行任何東西。
 要用到 fonttools 與 brotli（pip install fonttools brotli）。
 """
 import glob
