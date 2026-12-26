@@ -45,7 +45,8 @@ static func pixel_material(tex: Texture2D, rough := 1.0) -> StandardMaterial3D:
 	return m
 
 
-## 鏡頭跟著 target（主角腳底的位置）。cam 要先加進場景樹。
+## 把鏡頭擺到 target（主角腳底的位置）的後上方，並設定景深。cam 要先加進場景樹。
+## 場景開始、切換效果、改變拉近倍率時呼叫；之後每幀跟著主角走用 follow_camera。
 ## zoom 大於 1 是拉近（只給拍特寫檢查用，遊戲中維持 1）。fx 為 false 時關掉景深，拍對照圖用。
 static func setup_camera(cam: Camera3D, target: Vector3, fx := true, zoom := 1.0) -> void:
 	var look := target + Vector3(0, CAM_LOOK_HEIGHT, 0)
@@ -63,6 +64,11 @@ static func setup_camera(cam: Camera3D, target: Vector3, fx := true, zoom := 1.0
 	ca.dof_blur_amount = 0.13
 	cam.attributes = ca
 	cam.current = true
+
+
+## 鏡頭跟著主角平移。方向、視角、景深都不變，只動位置，所以每幀呼叫用這個，不要每幀呼叫 setup_camera。
+static func follow_camera(cam: Camera3D, target: Vector3) -> void:
+	cam.position = target + CAM_OFFSET
 
 
 ## 主光：低角度的暖色陽光，影子長。

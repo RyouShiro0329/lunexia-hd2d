@@ -47,7 +47,7 @@ Hd2d.setup_sprite(hero, cam, tex.get_width())         # 一定在鏡頭擺好之
 wall.material_override = Hd2d.pixel_material(wall_tex) # 場景的每一種貼圖都走這個
 ```
 
-鏡頭跟著主角移動時每幀呼叫 `setup_camera`。俯角有變（升降、拉近）就對每個角色呼叫 `Hd2d.restretch`。
+鏡頭跟著主角移動時每幀呼叫 `Hd2d.follow_camera(cam, hero_pos)`，它只平移鏡頭。不要每幀呼叫 `setup_camera`，它每次都會重建景深設定。俯角有變（升降、拉近）就重新呼叫 `setup_camera`，再對每個角色呼叫 `Hd2d.restretch`。
 
 ## 像素角色：為什麼是這組設定
 
@@ -89,6 +89,10 @@ wall.material_override = Hd2d.pixel_material(wall_tex) # 場景的每一種貼�
 - 貼圖的圖樣會對齊世界座標的整數公尺。門框、樑柱這種要對齊物體邊緣的，物體的位置與尺寸取 1/32 公尺的倍數。
 - 用 PNG 檔當貼圖時的匯入設定（未實測）：`compress/mode=0`（無失真）、`detect_3d/compress_to=0`（不要因為用在 3D 就自動改成有損壓縮）；角色精靈另外 `mipmaps/generate=false`。第一次用 PNG 時拍圖確認，再把「未實測」拿掉。
 
+## 3D 解析度不要低於 100%
+
+`scaling_3d_scale` 調到 1 以下，3D 畫面是用線性內插放大回螢幕的，像素角色和貼圖的方塊邊緣會跟著糊掉。2026-12-26 在 1280×576 拍過：75% 看得出變糊，50% 整個糊成一團。手機螢幕的解析度高很多，實際有多糊還沒在實機上看過。要靠它省效能之前，先請主人在實機上看角色還清不清楚。
+
 ## Mobile 渲染器沒有的東西
 
 沒有 SSAO、SSR、SSIL、SDFGI、VoxelGI、體積霧、TAA、FSR、自動曝光（出處是 `docs/reference/godotprompter/rendering-pipeline`，未逐項實測）。
@@ -107,7 +111,7 @@ wall.material_override = Hd2d.pixel_material(wall_tex) # 場景的每一種貼�
 | 角色沒影子 | `alpha_cut` 不是 `ALPHA_CUT_DISCARD` |
 | 角色靠牆時上半身不見 | 用了 `BILLBOARD_ENABLED` |
 | 角色矮胖 | 沒呼叫 `setup_sprite` 或 `restretch`；或在鏡頭擺好之前就呼叫 |
-| 像素糊 | `texture_filter` 不是 NEAREST，或貼圖匯入時被壓縮 |
+| 像素糊 | `texture_filter` 不是 NEAREST；貼圖匯入時被壓縮；或 3D 解析度調到 100% 以下 |
 | 整個畫面沒有前後模糊 | 渲染器不是 Mobile；或手機不支援 Vulkan，Godot 退回了 OpenGL |
 | 只有遠景模糊、近景沒有 | 鏡頭和主角之間沒有前景物件 |
 | 窗戶、燈不會暈開 | 發光強度沒超過泛光門檻 |

@@ -76,6 +76,8 @@ screen/immersive_mode=true
 
 `package/unique_name` 是手機認這個 App 的身分，定了就不能改，改了會變成另一個 App。上面是這款遊戲的；試作或實驗用另一個名稱（例如結尾加 `.spike`），才不會蓋掉主人手機上的正式版。`version/code` 每次交出去都要加一，`version/name` 跟著遊戲版本。
 
+`export_filter="all_resources"` 只會放 Godot 認得的資源。其他要跟著進 APK 的檔案寫進 `include_filter`，例如字型的授權檔：`include_filter="assets/fonts/*.txt"`。
+
 **5. 打包與檢查。** 在專案根目錄執行。
 
 ```bash

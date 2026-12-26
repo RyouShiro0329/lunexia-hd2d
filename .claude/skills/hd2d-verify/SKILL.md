@@ -92,7 +92,18 @@ get_tree().quit()
 |---|---|
 | 光、景深、泛光、霧、色調 | 一張 `--nofx` 的對照，兩張一起看 |
 | 角色的精靈、擺放、碰撞 | 一張角色貼著牆站的，確認整個人都在 |
+| 觸控操作、按鈕、搖桿 | 用劇本送假的手指事件，拍操作之後的畫面，確認真的按得到、走得動 |
 | 沒有修改，只是被要求驗證 | 預設畫面一張加 `--nofx` 一張 |
+
+假的手指這樣送。送出後等一兩幀再做下一步或拍圖：
+
+```gdscript
+var ev := InputEventScreenTouch.new()       # 拖曳用 InputEventScreenDrag，一樣設 index 和 position
+ev.index = 0
+ev.position = button.get_global_rect().get_center()
+ev.pressed = true                           # 放開時再送一次 pressed = false
+Input.parse_input_event(ev)
+```
 
 ## 四、雲端電腦量不到的
 
