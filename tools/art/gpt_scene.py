@@ -9,6 +9,7 @@
           做法是「拼貼合成」：從原圖剪一塊一塊、重疊的地方挑最不明顯的路線接起來，所以成品可以比原圖大，
           重複的感覺也比直接把原圖排好幾次少。
   face    整張鋪滿的牆面（房子的正面）→ 一面一張的牆面圖，另外存一張發光圖（亮著的窗），檔名多一個 _e。
+          牆的上半是三角形（山牆）、外面是洋紅色背景的，加 --key magenta。
 
 共同的做法和 gpt_sprite.py 一樣：GPT 的「像素畫」方塊大小不固定，所以不去對它的格子，
 而是歸納出一組固定的顏色，再照需要的大小重新取樣，每一格取佔最多面積的顏色。
@@ -479,13 +480,23 @@ def cmd_face(args):
     if args.flip:
         rgb = rgb[:, ::-1]
     everything = np.ones(rgb.shape[:2], bool)
+    if args.key:
+        # 牆不是長方形（山牆）：背景的地方填上離它最近的牆的顏色。形狀由遊戲裡的模型決定，
+        # 這樣模型的邊緣就算比圖上的輪廓多出一兩個像素，也不會露出背景色。輪廓邊緣三個像素混到背景，一起換掉
+        fg = ndimage.binary_erosion(key_background(rgb, args.key, args.margin), iterations=3, border_value=1)
+        near = ndimage.distance_transform_edt(~fg, return_distances=False, return_indices=True)
+        rgb = rgb[near[0], near[1]]
     colors, centers, idx, lab = quantize(rgb, everything, args.colors)
     k = len(colors)
     cell = rgb.shape[0] / (args.height_m * PPM)
     pick, _, score, shift = best_vote(idx, everything, everything, k, cell, args.search)
     img = colors[pick]
     # 亮著的窗：原圖上夠亮夠橘、而且成片的地方。窗格的木條不亮，所以每一格玻璃各自成一片
-    on, _ = shrink_lit(rgb, glow_mask(lab, args.glow_l, args.glow_b), cell, shift)
+    glass = glow_mask(lab, args.glow_l, args.glow_b)
+    for part in args.glow_skip.split(';') if args.glow_skip else []:
+        x0, y0, x1, y1 = (int(v) for v in part.split(','))
+        glass[y0:y1, x0:x1] = False
+    on, _ = shrink_lit(rgb, glass, cell, shift)
     on = ndimage.binary_opening(on, structure=np.ones((3, 3)))     # 樑上一條細細的反光不算
     keep = big_parts(on, args.glow_area)
     e = np.where(keep[..., None], img, 0).astype(np.uint8)
@@ -555,7 +566,10 @@ def main():
     f.add_argument('--pieces', help='只取這幾段直條、由左到右接起來（裁切後的原圖像素）：例如 0-552,994-1536')
     f.add_argument('--piece-overlap', type=int, default=40, help='相鄰兩段重疊多寬（原圖像素），接縫在這個範圍裡找')
     f.add_argument('--flip', action='store_true', help='左右翻過來')
+    f.add_argument('--key', choices=('magenta', 'green'), help='牆不是長方形、外面是背景色時給：背景填成牆的顏色。--crop 要剛好框住牆')
+    f.add_argument('--margin', type=int, default=60, help='背景色比其他顏色高出多少才算背景')
     f.add_argument('--glow-area', type=int, default=40, help='成片的亮處至少幾個像素才算窗')
+    f.add_argument('--glow-skip', help='這幾塊不發光（裁切後的原圖像素），例如招牌上的麵包：x0,y0,x1,y1;x0,y0,x1,y1')
     common(f, 48, (0.60, 0.105))
     f.set_defaults(func=cmd_face)
 
