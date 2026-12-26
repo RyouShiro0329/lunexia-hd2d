@@ -9,14 +9,14 @@ const Town := preload("res://town.gd")
 #   --out=<png>      拍一張後結束。沒給就正常跑，不會自己結束
 #   --shot=walk      拍圖前先送假的手指拖曳，讓主角往右上走 1.5 秒
 #   --shot=bench     拍圖前先跑完效能測試；--benchsec=<秒> 每一組量幾秒（預設 3）
-#   --shot=tap:<n>   拍圖前先用假的手指按右上角第 n 顆鈕（從 0 數），確認按鈕按得到、接對功能
+#   --shot=tap:<n>   拍圖前先用假的手指按右上角第 n 顆鈕（從 0 數：效果、解析度、鏡頭、效能測試、收起介面），確認按鈕按得到、接對功能
 #   --shot=tour      錄影用，不用給 --out：主角往下、右、上、左各走一段後結束。搭配引擎的 --write-movie
 #   --nofx 關效果；--scale=<0|1|2> 3D 解析度用第幾檔；--nohud 不顯示介面
-#   --herox= --heroz= 主角位置；--zoom= 拉近
+#   --herox= --heroz= 主角位置；--zoom= 拉近；--far=<0|1|2> 鏡頭遠近用第幾檔（近、中、遠）
 #   --scene=old      改用最早那個方塊房子的測試場景。沒給就是小鎮試作場景（town.gd）
 #   --hero=<名稱>    主角用哪一組像素圖（assets/sprites/<名稱>_front.png 等四張，
 #                    走路是 <名稱>_walk_<方向>_<0 起算的格數>.png）。沒給就是了白；none 是程式裡的暫代小人
-#   --ppm=<數字>     每公尺幾個像素（舊場景的貼圖和主角一起改）。樣本階段用來比較不同的像素大小
+#   --ppm=<數字>     舊場景的貼圖和主角改成每公尺幾個像素。拍對照圖用
 #   --spritelight=builtin        主角改回 Sprite3D 內建的吃光方式，拍對照圖用
 #   --spritelight=<去色>,<強度>,<環境光幾成>,<補光>   試不同的吃光數值（後面的可以省略），定案後寫回 hd2d_sprite.gdshader
 #   --alpha=blend、--bb=on、--nostretch 是故意換成錯誤設定，拍對照圖用
@@ -25,11 +25,14 @@ signal bench_done
 
 const SPEED := 2.4                            # 主角每秒走幾公尺
 const STEP_LEN := 0.7                         # 走路圖裡一步跨多遠（公尺）。走路動作照走過的距離換格，腳才不會滑
-const HERO_PPM := {"ryohaku": 88.0}           # 這組圖是照每公尺幾個像素畫的。沒列的就和場景一樣
+const OLD_PPM := 32.0                         # 舊的方塊場景與暫代小人是照每公尺 32 個像素畫的
+const HERO_PPM := {"none": OLD_PPM}           # 這組圖是照每公尺幾個像素畫的。沒列的就照 hd2d.gd 的密度
 const DEAD_ZONE := 0.15                       # 搖桿推不到這個程度不算
 const HERO_RADIUS := 0.35                     # 主角佔地的半徑，擋牆用
 const WALK_AREA := Rect2(-20, -28, 40, 35)    # 主角能走的範圍：x 從 -20 到 20，z 從 -28 到 7
 const SCALES := [1.0, 0.75, 0.5]              # 3D 解析度的三檔
+const FARS := [1.0, 1.25, 1.5]                # 鏡頭遠近的三檔：沿視線退後幾倍。主角約佔畫面高度的 27%、22%、18%
+const FAR_NAMES := ["近", "中", "遠"]
 const BENCH := [[0, true], [1, true], [2, true], [0, false]]   # 效能測試的四組：SCALES 的第幾檔、效果開關
 const BENCH_WARMUP := 0.5                     # 每組切換設定後先等這麼久再量（秒）
 
@@ -44,10 +47,11 @@ var hero_z := 0.0
 var hero_x := 0.3
 var stretch := true
 var cam_zoom := 1.0
+var far_i := 0                                # 目前是 FARS 的第幾檔
 var hero_style := "ryohaku"                   # none 是暫代小人
 var scene_name := "town"
 var walk_area := WALK_AREA                    # 主角能走的範圍，小鎮場景會換成自己的
-var ppm := Hd2d.PX_PER_M
+var ppm := OLD_PPM
 var sprite_light := ""                        # 空的就照 hd2d.gd 的設定
 var rng := RandomNumberGenerator.new()
 
@@ -104,6 +108,8 @@ func _ready() -> void:
 			stretch = false
 		elif a.begins_with("--zoom="):
 			cam_zoom = float(a.substr(7))
+		elif a.begins_with("--far="):
+			far_i = clampi(int(a.substr(6)), 0, FARS.size() - 1)
 		elif a.begins_with("--hero="):
 			hero_style = a.substr(7)
 		elif a.begins_with("--scene="):
@@ -124,6 +130,7 @@ func _ready() -> void:
 	add_child(hud)
 	hud.fx_pressed.connect(func(): set_fx(not fx))
 	hud.scale_pressed.connect(func(): set_scale3d((scale_i + 1) % SCALES.size()))
+	hud.far_pressed.connect(func(): set_far((far_i + 1) % FARS.size()))
 	hud.bench_pressed.connect(start_bench)
 	set_scale3d(scale_i)
 	if out_path != "":
@@ -146,11 +153,9 @@ func _noise_tex(base: Color, spread: float, w := 32, h := 32) -> ImageTexture:
 		return Color(base.r + k, base.g + k * 1.2, base.b + k * 0.6, 1.0))
 
 
-## 場景貼圖的材質。樣本階段要比較不同的像素密度，所以在這裡蓋掉 hd2d.gd 的密度；定案後直接用 Hd2d.pixel_material
-func _pmat(tex: Texture2D) -> StandardMaterial3D:
-	var m := Hd2d.pixel_material(tex)
-	m.uv1_scale = Vector3.ONE * (ppm / tex.get_width())
-	return m
+## 舊場景的貼圖材質：照舊場景自己的密度鋪
+func _pmat(tex: Texture2D) -> Material:
+	return Hd2d.pixel_material(tex, ppm)
 
 
 func _add_mesh(mesh: Mesh, pos: Vector3, mat: Material) -> void:
@@ -176,7 +181,7 @@ func _build() -> void:
 	# 鏡頭：長焦、俯視，跟著主角。要比場景先擺好，場景裡立著的草木要讀鏡頭的俯角
 	cam = Camera3D.new()
 	add_child(cam)
-	Hd2d.setup_camera(cam, Vector3(hero_x, 0, hero_z), fx, cam_zoom)
+	Hd2d.setup_camera(cam, Vector3(hero_x, 0, hero_z), fx, cam_zoom, FARS[far_i])
 	if scene_name == "old":
 		_build_old_scene()
 	else:
@@ -204,7 +209,7 @@ func _build() -> void:
 	hero.position = Vector3(hero_x, 0.03, hero_z)
 	add_child(hero)
 	Hd2d.setup_sprite(hero, cam, hero.texture.get_width())
-	hero.pixel_size = 1.0 / (ppm if ppm_given else float(HERO_PPM.get(hero_style, ppm)))
+	hero.pixel_size = 1.0 / (ppm if ppm_given else float(HERO_PPM.get(hero_style, Hd2d.PX_PER_M)))
 	if sprite_light == "builtin":
 		hero.material_override = null
 	elif sprite_light != "":
@@ -420,14 +425,21 @@ func _blocked(x: float, z: float) -> bool:
 func set_fx(on: bool) -> void:
 	fx = on
 	we.environment = Hd2d.make_environment(fx)
-	Hd2d.setup_camera(cam, Vector3(hero.position.x, 0, hero.position.z), fx, cam_zoom)
-	hud.set_state(fx, SCALES[scale_i])
+	Hd2d.setup_camera(cam, Vector3(hero.position.x, 0, hero.position.z), fx, cam_zoom, FARS[far_i])
+	hud.set_state(fx, SCALES[scale_i], FAR_NAMES[far_i])
 
 
 func set_scale3d(i: int) -> void:
 	scale_i = i
 	get_viewport().scaling_3d_scale = SCALES[i]
-	hud.set_state(fx, SCALES[i])
+	hud.set_state(fx, SCALES[i], FAR_NAMES[far_i])
+
+
+## 鏡頭遠近：沿視線前後移動，俯角不變
+func set_far(i: int) -> void:
+	far_i = i
+	Hd2d.setup_camera(cam, Vector3(hero.position.x, 0, hero.position.z), fx, cam_zoom, FARS[far_i])
+	hud.set_state(fx, SCALES[scale_i], FAR_NAMES[far_i])
 
 
 # ---- 效能測試：四組設定各量幾秒，量完列成一張表 ----

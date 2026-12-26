@@ -5,6 +5,7 @@ extends CanvasLayer
 
 signal fx_pressed
 signal scale_pressed
+signal far_pressed
 signal bench_pressed
 
 const FONT := preload("res://assets/fonts/serif.woff2")
@@ -27,6 +28,7 @@ var _info_box: PanelContainer
 var _info: Label
 var _fx_btn: Button
 var _scale_btn: Button
+var _far_btn: Button
 var _bench_btn: Button
 var _fold_btn: Button
 var _btns: VBoxContainer
@@ -85,6 +87,7 @@ func _ready() -> void:
 	ui.add_child(_btns)
 	_fx_btn = _button(_btns, fx_pressed)
 	_scale_btn = _button(_btns, scale_pressed)
+	_far_btn = _button(_btns, far_pressed)
 	_bench_btn = _button(_btns, bench_pressed)
 	_bench_btn.text = "跑效能測試"
 	_fold_btn = _button(_btns, Signal())
@@ -141,9 +144,11 @@ func _ready() -> void:
 
 
 ## 由主程式在設定改變時呼叫：更新按鈕上的字與左上角的狀態。
-func set_state(fx: bool, scale3d: float) -> void:
+## far_name 是鏡頭遠近那一檔的名稱（近、中、遠）。
+func set_state(fx: bool, scale3d: float, far_name: String) -> void:
 	_fx_btn.text = "效果　" + ("開" if fx else "關")
 	_scale_btn.text = "解析度　%d%%" % roundi(scale3d * 100)
+	_far_btn.text = "鏡頭　" + far_name
 	_state = state_text(fx, scale3d)
 	_shown_usec = 0                # 下一幀就重寫左上角的字，不等半秒
 
@@ -249,7 +254,7 @@ func _refresh() -> void:
 	_hint.visible = _hint_wanted and not _folded and not busy
 	_btns.visible = not _result.visible
 	_fold_btn.text = "顯示介面" if _folded else "收起介面"
-	for b: Button in [_fx_btn, _scale_btn, _bench_btn]:
+	for b: Button in [_fx_btn, _scale_btn, _far_btn, _bench_btn]:
 		b.visible = not _folded
 		b.disabled = _progress.visible
 	_fold_btn.disabled = _progress.visible

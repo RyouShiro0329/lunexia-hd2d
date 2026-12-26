@@ -14,6 +14,9 @@ uniform float light_gain : hint_range(0.0, 2.0) = 0.62;
 uniform float ambient_keep : hint_range(0.0, 1.0) = 0.35;
 // 不帶顏色的補光，補回少吃的環境光，角色在影子裡才不會太暗
 uniform float fill : hint_range(0.0, 0.5) = 0.1;
+// 發光圖：和 tex 同樣大小，有顏色的地方會發光（街燈的火光）。沒給就是全黑、不發光
+uniform sampler2D glow : source_color, filter_linear, repeat_disable, hint_default_black;
+uniform float glow_energy = 0.0;
 
 void vertex() {
 	// 直立、只繞 Y 軸面向鏡頭，並保留節點的縮放。寫法和引擎內建的 BILLBOARD_FIXED_Y 加 keep scale 相同
@@ -43,14 +46,15 @@ void fragment() {
 	vec2 px = UV * size;
 	vec2 seam = floor(px + 0.5);
 	px = seam + clamp((px - seam) / max(fwidth(px), vec2(0.0001)), -0.5, 0.5);
-	vec4 c = texture(tex, px / size) * COLOR;
+	vec2 at = px / size;
+	vec4 c = texture(tex, at) * COLOR;
 	ALBEDO = c.rgb;
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.5;      // 硬邊去背，才會投影
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
 	AO = ambient_keep;                  // 只壓環境光，不影響直射光
-	EMISSION = c.rgb * fill;
+	EMISSION = c.rgb * fill + texture(glow, at).rgb * glow_energy;
 }
 
 void light() {

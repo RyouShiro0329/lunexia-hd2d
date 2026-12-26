@@ -6,7 +6,7 @@ extends RefCounted
 
 const Hd2d := preload("res://hd2d.gd")
 const DIR := "res://assets/town/"
-const PPM := Hd2d.PX_PER_M
+const PPM := 32.0
 
 var area := Rect2(-24, -12.5, 48, 15.2)   # 主角能走的範圍（x 與 z）
 var blocks: Array[Rect2] = []             # 主角不能走進去的範圍，還沒往外擴主角的半徑
@@ -43,13 +43,16 @@ func _tex(name: String) -> Texture2D:
 ## 可以重複鋪的貼圖（地面、石牆、木頭）：照世界座標鋪，每公尺 32 個像素
 func _tile(name: String) -> Material:
 	if not _mats.has(name):
-		_mats[name] = Hd2d.pixel_material(_tex(name))
+		_mats[name] = Hd2d.pixel_material(_tex(name), PPM)
 	return _mats[name]
 
 
 ## 一面一張的貼圖（房子的牆面）：整張圖剛好貼滿一個面。同名加 _e 的圖是會發光的部分（亮著的窗）
-func _face(name: String, cutout := false) -> StandardMaterial3D:
+func _face(name: String, cutout := false) -> Material:
 	var key := "face:" + name
+	if not _mats.has(key) and not cutout:
+		var glow: Texture2D = _tex(name + "_e") if ResourceLoader.exists(DIR + name + "_e.png") else null
+		_mats[key] = Hd2d.face_material(_tex(name), glow)
 	if not _mats.has(key):
 		var m := StandardMaterial3D.new()
 		m.albedo_texture = _tex(name)

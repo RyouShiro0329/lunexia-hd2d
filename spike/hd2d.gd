@@ -2,16 +2,18 @@ extends RefCounted
 ## HD-2D 畫面的共用設定。用法：const Hd2d := preload("res://src/render/hd2d.gd")
 ## 每個數值的由來、對照圖與常見錯誤寫在技能 hd2d-look。改這裡的數值就要重拍對照圖並更新那份。
 
-## 全專案唯一的像素密度：角色和場景貼圖都是每公尺 32 個像素。
-const PX_PER_M := 32.0
+## 全專案唯一的像素密度：角色和場景貼圖都是每公尺 88 個像素。
+## 由來：主人 2026-12-26 選定了白照 GPT 畫的原樣用 165 像素高，165 像素對 1.875 公尺（含頭髮與靴底）。
+const PX_PER_M := 88.0
 
 ## 鏡頭相對於主角的位置，以及看向主角身上多高的地方。俯角約 33 度，距離約 15.6 公尺。
 const CAM_OFFSET := Vector3(0, 9.5, 13.0)
 const CAM_LOOK_HEIGHT := 0.9
 const CAM_FOV := 26.0
 
-## 像素角色專用的著色器，和這個檔放在同一個資料夾。
+## 兩個著色器和這個檔放在同一個資料夾：像素角色與立牌用的、場景貼圖用的。
 const SPRITE_SHADER := preload("hd2d_sprite.gdshader")
+const SCENE_SHADER := preload("hd2d_scene.gdshader")
 
 
 ## 像素角色（Sprite3D 或 AnimatedSprite3D）。
@@ -49,11 +51,13 @@ static func restretch(spr: SpriteBase3D, cam: Camera3D) -> void:
 	spr.scale.y = 1.0 / cos(-cam.global_rotation.x)
 
 
-## 一次立很多個同一張圖的立牌：草叢、樹叢、樹冠這類不會動的東西。spots 是每一個的腳底位置。
+## 一次立很多個同一張圖的立牌：樹、街燈、木桶、草叢這類不會動的東西。spots 是每一個的腳底位置。
 ## 吃光方式和像素角色一樣，一樣會投影。整批只算一次繪製，比一個一個放 Sprite3D 省。
 ## 圖一律照原大小放（每公尺 PX_PER_M 個像素），不提供縮放，像素才會和場景一樣大。
+## glow 是和 tex 同樣大小的發光圖（街燈的火光），沒有就不給。
 ## cam 要先擺好角度。回傳的節點由呼叫的人加進場景；之後俯角變了要重建。
-static func make_sprite_field(tex: Texture2D, cam: Camera3D, spots: PackedVector3Array) -> MultiMeshInstance3D:
+static func make_sprite_field(tex: Texture2D, cam: Camera3D, spots: PackedVector3Array,
+		glow: Texture2D = null, glow_energy := 3.5) -> MultiMeshInstance3D:
 	var size := Vector2(tex.get_width(), tex.get_height()) / PX_PER_M
 	var quad := QuadMesh.new()
 	quad.size = size
@@ -61,6 +65,9 @@ static func make_sprite_field(tex: Texture2D, cam: Camera3D, spots: PackedVector
 	var m := ShaderMaterial.new()
 	m.shader = SPRITE_SHADER
 	m.set_shader_parameter("tex", tex)
+	if glow:
+		m.set_shader_parameter("glow", glow)
+		m.set_shader_parameter("glow_energy", glow_energy)
 	quad.material = m
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -75,26 +82,52 @@ static func make_sprite_field(tex: Texture2D, cam: Camera3D, spots: PackedVector
 	return field
 
 
-## 場景用的像素貼圖材質。用世界座標三向投影，不管物體多大、哪一面，都是每公尺 PX_PER_M 個像素。
-static func pixel_material(tex: Texture2D, rough := 1.0) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_texture = tex
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
-	m.uv1_triplanar = true
-	m.uv1_world_triplanar = true
-	m.uv1_triplanar_sharpness = 150.0                    # 斜面上不要把兩個方向的貼圖混在一起
-	m.uv1_scale = Vector3.ONE * (PX_PER_M / tex.get_width())
-	m.roughness = rough
+## 可以重複鋪的場景貼圖（地面、石牆、木頭）的材質。照世界座標鋪，物體不管多大、哪一面，都是每公尺 PX_PER_M 個像素。
+## ppm 只給密度不同的舊素材用，平常不要給。
+static func pixel_material(tex: Texture2D, ppm := PX_PER_M) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = SCENE_SHADER
+	m.set_shader_parameter("tex", with_mipmaps(tex))
+	m.set_shader_parameter("px_per_m", ppm)
 	return m
 
 
+## 一面一張的場景貼圖（房子的正面牆）的材質：整張圖照模型的 UV 貼滿那個面，面的大小要等於圖的像素數除以 PX_PER_M。
+## glow 是同樣大小的發光圖（亮著的窗），沒有就不給。
+static func face_material(tex: Texture2D, glow: Texture2D = null, glow_energy := 3.5) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = SCENE_SHADER
+	m.set_shader_parameter("tex", with_mipmaps(tex))
+	m.set_shader_parameter("face_uv", true)
+	if glow:
+		m.set_shader_parameter("glow", with_mipmaps(glow))
+		m.set_shader_parameter("glow_energy", glow_energy)
+	return m
+
+
+## 替貼圖加上縮小版（mipmap）。專案的匯入設定不產生縮小版（角色的圖不能有），場景貼圖在載入時自己補。
+## 沒有縮小版的話，每公尺 88 個像素的貼圖在遠處一個螢幕像素要蓋好幾個圖上的像素，鏡頭一動就閃成雜點。
+static func with_mipmaps(tex: Texture2D) -> Texture2D:
+	var img := tex.get_image()
+	if img.has_mipmaps():
+		return tex
+	if img.is_compressed():
+		img.decompress()
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
 ## 把鏡頭擺到 target（主角腳底的位置）的後上方，並設定景深。cam 要先加進場景樹。
-## 場景開始、切換效果、改變拉近倍率時呼叫；之後每幀跟著主角走用 follow_camera。
+## 場景開始、切換效果、改變遠近時呼叫；之後每幀跟著主角走用 follow_camera。
 ## zoom 大於 1 是拉近（只給拍特寫檢查用，遊戲中維持 1）。fx 為 false 時關掉景深，拍對照圖用。
-static func setup_camera(cam: Camera3D, target: Vector3, fx := true, zoom := 1.0) -> void:
-	var look := target + Vector3(0, CAM_LOOK_HEIGHT, 0)
+## far 是鏡頭退後幾倍：沿著視線往後退，俯角不變，所以角色不用重新拉長。1 的時候主角約佔畫面高度的 27%，1.5 約 18%。
+static func setup_camera(cam: Camera3D, target: Vector3, fx := true, zoom := 1.0, far := 1.0) -> void:
+	var up := Vector3(0, CAM_LOOK_HEIGHT, 0)
+	var look := target + up
+	var offset := up + (CAM_OFFSET - up) * far
+	cam.set_meta("hd2d_offset", offset)
 	cam.fov = CAM_FOV / zoom
-	cam.position = target + CAM_OFFSET
+	cam.position = target + offset
 	cam.look_at(look)
 	var dist := cam.position.distance_to(look)
 	var ca := CameraAttributesPractical.new()
@@ -111,7 +144,7 @@ static func setup_camera(cam: Camera3D, target: Vector3, fx := true, zoom := 1.0
 
 ## 鏡頭跟著主角平移。方向、視角、景深都不變，只動位置，所以每幀呼叫用這個，不要每幀呼叫 setup_camera。
 static func follow_camera(cam: Camera3D, target: Vector3) -> void:
-	cam.position = target + CAM_OFFSET
+	cam.position = target + cam.get_meta("hd2d_offset", CAM_OFFSET)
 
 
 ## 主光：低角度的暖色陽光，影子長。
